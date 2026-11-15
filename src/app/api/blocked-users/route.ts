@@ -1,11 +1,18 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { connectDB } from '@/lib/db';
-import { BlockedUser } from '@/models/BlockedUser';
-
+import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth";
+import { BlockedUser } from "@/models/BlockedUser";
+import { connectDB } from "@/lib/db";
+import { fail } from "@/lib/http";
+import { rateLimit } from "@/lib/rate-limit";
 export async function POST(req: NextRequest) {
-  const { email } = await req.json();
-  if (!email) return NextResponse.json({ blocked: false });
-  await connectDB();
-  const blocked = await BlockedUser.exists({ email: email.toLowerCase() });
-  return NextResponse.json({ blocked: !!blocked });
+  try {
+    const user = await requireUser();
+    await rateLimit(req, "blocked", 30, user.id);
+    await connectDB();
+    return NextResponse.json({
+      blocked: !!(await BlockedUser.exists({ email: user.email })),
+    });
+  } catch (error) {
+    return fail(error);
+  }
 }

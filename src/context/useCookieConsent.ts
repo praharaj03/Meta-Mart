@@ -1,67 +1,48 @@
-'use client';
-
-import { useState, useEffect, useCallback } from 'react';
-
+"use client";
+import { useSyncExternalStore } from "react";
 export type ConsentState = {
   decided: boolean;
-  functional: boolean; // always true once accepted
+  functional: boolean;
   analytics: boolean;
   marketing: boolean;
 };
-
-const COOKIE_NAME = 'mm_cookie_consent';
-const MAX_AGE = 60 * 60 * 24 * 365; // 1 year
-
-function parseCookie(): ConsentState | null {
-  if (typeof document === 'undefined') return null;
-  const match = document.cookie.match(new RegExp(`(?:^|; )${COOKIE_NAME}=([^;]*)`));
-  if (!match) return null;
-  try {
-    return JSON.parse(decodeURIComponent(match[1]));
-  } catch {
-    return null;
-  }
+const DEFAULT: ConsentState = {
+  decided: false,
+  functional: true,
+  analytics: false,
+  marketing: false,
+};
+const subscribe = (notify: () => void) => {
+  window.addEventListener("metamart-consent", notify);
+  return () => window.removeEventListener("metamart-consent", notify);
+};
+const snapshot = () =>
+  document.cookie.match(/(?:^|; )mm_cookie_consent=([^;]*)/)?.[1] || "";
+function save(analytics: boolean, marketing: boolean) {
+  const state = { decided: true, functional: true, analytics, marketing };
+  document.cookie = `mm_cookie_consent=${encodeURIComponent(JSON.stringify(state))}; max-age=31536000; path=/; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
+  window.dispatchEvent(new Event("metamart-consent"));
 }
-
-function writeCookie(state: ConsentState) {
-  document.cookie = `${COOKIE_NAME}=${encodeURIComponent(JSON.stringify(state))}; max-age=${MAX_AGE}; path=/; SameSite=Lax`;
-}
-
 export function useCookieConsent() {
-  const [consent, setConsent] = useState<ConsentState>({
-    decided: false,
-    functional: false,
-    analytics: false,
-    marketing: false,
-  });
-
-  useEffect(() => {
-    const saved = parseCookie();
-    if (saved) setConsent(saved);
-  }, []);
-
-  const acceptAll = useCallback(() => {
-    const state: ConsentState = { decided: true, functional: true, analytics: true, marketing: true };
-    writeCookie(state);
-    setConsent(state);
-  }, []);
-
-  const rejectAll = useCallback(() => {
-    const state: ConsentState = { decided: true, functional: true, analytics: false, marketing: false };
-    writeCookie(state);
-    setConsent(state);
-  }, []);
-
-  const saveCustom = useCallback((analytics: boolean, marketing: boolean) => {
-    const state: ConsentState = { decided: true, functional: true, analytics, marketing };
-    writeCookie(state);
-    setConsent(state);
-  }, []);
-
-  const resetConsent = useCallback(() => {
-    document.cookie = `${COOKIE_NAME}=; max-age=0; path=/`;
-    setConsent({ decided: false, functional: false, analytics: false, marketing: false });
-  }, []);
-
-  return { consent, acceptAll, rejectAll, saveCustom, resetConsent };
+  const raw = useSyncExternalStore(subscribe, snapshot, () => "");
+  let consent = DEFAULT;
+  try {
+    const parsed = JSON.parse(decodeURIComponent(raw));
+    consent = {
+      decided: parsed.decided === true,
+      functional: true,
+      analytics: parsed.analytics === true,
+      marketing: parsed.marketing === true,
+    };
+  } catch {}
+  return {
+    consent,
+    acceptAll: () => save(true, true),
+    rejectAll: () => save(false, false),
+    saveCustom: save,
+    resetConsent: () => {
+      document.cookie = "mm_cookie_consent=; max-age=0; path=/";
+      window.dispatchEvent(new Event("metamart-consent"));
+    },
+  };
 }

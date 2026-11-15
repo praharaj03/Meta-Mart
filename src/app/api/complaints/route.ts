@@ -1,18 +1,23 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { connectDB } from '@/lib/db';
-import { Complaint } from '@/models/Complaint';
-
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@clerk/nextjs/server";
+import { Complaint } from "@/models/Complaint";
+import { fail, readBody, sameOrigin, textField, emailField } from "@/lib/http";
+import { rateLimit } from "@/lib/rate-limit";
 export async function POST(req: NextRequest) {
   try {
-    const { name, email, userId, subject, message } = await req.json();
-    if (![name, email, subject, message].every(value => typeof value === 'string' && value.trim())) {
-      return NextResponse.json({ error: 'Name, email, subject, and message are required.' }, { status: 400 });
-    }
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
-    await connectDB();
-    const complaint = await Complaint.create({ name, email, userId: userId || 'guest', subject, message });
+    sameOrigin(req);
+    const { userId } = await auth();
+    await rateLimit(req, "contact", 5, userId || undefined);
+    const body = await readBody(req);
+    const complaint = await Complaint.create({
+      name: textField(body.name, "name", 120),
+      email: emailField(body.email),
+      subject: textField(body.subject, "subject", 200),
+      message: textField(body.message, "message", 5000, 10),
+      userId: userId || "guest",
+    });
     return NextResponse.json({ id: complaint._id }, { status: 201 });
-  } catch {
-    return NextResponse.json({ error: 'Unable to save your message. Please try again.' }, { status: 500 });
+  } catch (error) {
+    return fail(error);
   }
 }

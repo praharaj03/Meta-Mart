@@ -1,9 +1,13 @@
-'use client';
+"use client";
 
-import { useUser } from '@clerk/nextjs';
-import { AppAuthProvider } from '@/context/AppAuthContext';
+import { useUser } from "@clerk/nextjs";
+import { AppAuthProvider } from "@/context/AppAuthContext";
 
-export default function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
+export default function ClerkAuthBridge({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const { user, isLoaded, isSignedIn } = useUser();
 
   return (

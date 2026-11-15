@@ -1,47 +1,49 @@
-import { connectDB } from '@/lib/db';
-import { Coupon } from '@/models/Coupon';
-
-type CouponValidation =
-  | {
-      valid: true;
-      code: string;
-      discountType: 'percent' | 'flat';
-      discountValue: number;
-      discount: number;
-    }
-  | { valid: false; error: string; status: number };
-
-export async function validateCoupon(code: string, orderTotal: number): Promise<CouponValidation> {
-  if (!code.trim()) return { valid: false, error: 'No code provided', status: 400 };
-  if (!Number.isFinite(orderTotal) || orderTotal < 0) {
-    return { valid: false, error: 'Invalid order total', status: 400 };
-  }
-
+import { ClientSession } from "mongoose";
+import { connectDB } from "./db";
+import { Coupon } from "@/models/Coupon";
+import { HttpError } from "./http";
+export async function validateCoupon(
+  code: string,
+  subtotal: number,
+  session?: ClientSession,
+) {
   await connectDB();
-  const coupon = await Coupon.findOne({ code: code.toUpperCase().trim() });
-
-  if (!coupon) return { valid: false, error: 'Invalid coupon code', status: 404 };
-  if (coupon.active === false) return { valid: false, error: 'This coupon is no longer active', status: 400 };
-  if (coupon.expiresAt && new Date(coupon.expiresAt) < new Date()) {
-    return { valid: false, error: 'This coupon has expired', status: 400 };
-  }
-  if (coupon.maxUses > 0 && coupon.usedCount >= coupon.maxUses) {
-    return { valid: false, error: 'This coupon has reached its usage limit', status: 400 };
-  }
-  if (coupon.minOrder > 0 && orderTotal < coupon.minOrder) {
-    return { valid: false, error: `Minimum order of Rs. ${coupon.minOrder} required`, status: 400 };
-  }
-
-  const amount = coupon.discountType === 'percent'
-    ? (orderTotal * coupon.discountValue) / 100
-    : coupon.discountValue;
-  const discount = Math.min(amount, orderTotal);
-
+  if (!Number.isFinite(subtotal) || subtotal < 0)
+    throw new HttpError(400, "Invalid subtotal");
+  const normalized = code.trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{1,40}$/.test(normalized))
+    throw new HttpError(400, "Invalid coupon code");
+  const query = Coupon.findOne({ code: normalized });
+  if (session) query.session(session);
+  const coupon = await query;
+  if (!coupon || coupon.active === false)
+    throw new HttpError(400, "Coupon is unavailable");
+  if (coupon.expiresAt && coupon.expiresAt.getTime() <= Date.now())
+    throw new HttpError(400, "Coupon has expired");
+  if (coupon.maxUses > 0 && coupon.usedCount >= coupon.maxUses)
+    throw new HttpError(400, "Coupon usage limit reached");
+  if (subtotal < coupon.minOrder)
+    throw new HttpError(
+      400,
+      `Minimum merchandise subtotal is ₹${coupon.minOrder}`,
+    );
+  if (
+    !Number.isFinite(coupon.discountValue) ||
+    coupon.discountValue < 0 ||
+    (coupon.discountType === "percent" && coupon.discountValue > 100)
+  )
+    throw new HttpError(400, "Coupon is unavailable");
+  const discount = Math.min(
+    subtotal,
+    coupon.discountType === "percent"
+      ? (subtotal * coupon.discountValue) / 100
+      : coupon.discountValue,
+  );
   return {
     valid: true,
-    code: coupon.code,
+    code: normalized,
+    discount: Math.round(discount * 100) / 100,
     discountType: coupon.discountType,
     discountValue: coupon.discountValue,
-    discount: Number(discount.toFixed(2)),
   };
 }

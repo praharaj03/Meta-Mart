@@ -1,62 +1,45 @@
-import type { Metadata } from 'next';
+import type { Metadata } from "next";
 import "./globals.css";
-import ClientProviders from '../components/ClientProviders';
-
+import ClientProviders from "@/components/ClientProviders";
+import { STORE_URL } from "@/lib/store";
 export const metadata: Metadata = {
   title: {
-    default: 'Meta Mart — Premium Online Shopping',
-    template: '%s | Meta Mart',
+    default: "MetaMart — Everyday essentials, considered.",
+    template: "%s | MetaMart",
   },
-  description: 'Meta Mart is a modern e-commerce store offering premium electronics, fashion, home decor, gaming gear, and more. Fast delivery, secure payments, and unbeatable prices.',
-  keywords: ['Meta Mart', 'online shopping', 'electronics', 'fashion', 'gaming', 'e-commerce', 'buy online', 'premium products'],
-  authors: [{ name: 'Meta Mart' }],
-  creator: 'Meta Mart',
-  metadataBase: new URL('https://meta-mart.vercel.app'),
+  description:
+    "Shop technology, fashion and home essentials in India. Prices in Indian rupees, secure card checkout and 30-day returns.",
+  metadataBase: new URL(STORE_URL),
+  alternates: { canonical: "/" },
   openGraph: {
-    type: 'website',
-    locale: 'en_US',
-    url: 'https://meta-mart.vercel.app',
-    siteName: 'Meta Mart',
-    title: 'Meta Mart — Premium Online Shopping',
-    description: 'Discover premium products at unbeatable prices. Electronics, fashion, gaming gear and more.',
-    images: [
-      {
-        url: '/og-image.png',
-        width: 1200,
-        height: 630,
-        alt: 'Meta Mart — Premium Online Shopping',
-      },
-    ],
+    type: "website",
+    locale: "en_IN",
+    url: STORE_URL,
+    siteName: "MetaMart",
+    title: "MetaMart — Everyday essentials, considered.",
+    description: "Thoughtful finds for everyday living. Shop in Indian rupees.",
+    images: ["/opengraph-image"],
   },
   twitter: {
-    card: 'summary_large_image',
-    title: 'Meta Mart — Premium Online Shopping',
-    description: 'Discover premium products at unbeatable prices.',
-    images: ['/og-image.png'],
+    card: "summary_large_image",
+    title: "MetaMart",
+    images: ["/opengraph-image"],
   },
-  icons: {
-    icon: { url: '/favicon.svg', type: 'image/svg+xml' },
-    apple: '/logo.png',
-    shortcut: '/favicon.svg',
-  },
-  manifest: '/site.webmanifest',
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: { index: true, follow: true },
-  },
+  icons: { icon: "/favicon.svg", apple: "/logo.png" },
+  manifest: "/site.webmanifest",
 };
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
-    <html lang="en" data-scroll-behavior="smooth">
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-      </head>
+    <html lang="en-IN" data-scroll-behavior="smooth">
       <body>
-        <ClientProviders>
-          {children}
-        </ClientProviders>
+        <a className="skip-link" href="#main-content">
+          Skip to content
+        </a>
+        <ClientProviders>{children}</ClientProviders>
       </body>
     </html>
   );

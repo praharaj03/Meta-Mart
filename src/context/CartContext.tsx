@@ -1,94 +1,98 @@
 "use client";
-
-import React, { createContext, useContext, useState, useEffect } from "react";
-import { useCookieConsent } from "./useCookieConsent";
-
-interface CartItem {
-  id: string | number;
-  name: string;
-  price: number;
-  image: string;
-  quantity: number;
-  color?: string;
-  size?: string;
-}
-
-const CartContext = createContext<{
+import { createContext, useContext, useCallback, ReactNode } from "react";
+import { useBrowserStorage, useHydrated } from "./useBrowserStorage";
+import { CartItem } from "@/types/store";
+import { MAX_QUANTITY } from "@/lib/store";
+const validItem = (value: unknown): value is CartItem => {
+  const v = value as CartItem | null;
+  return (
+    !!v &&
+    typeof v.id === "string" &&
+    typeof v.name === "string" &&
+    typeof v.image === "string" &&
+    Number.isFinite(v.price) &&
+    v.price >= 0 &&
+    Number.isInteger(v.quantity) &&
+    v.quantity > 0 &&
+    v.quantity <= MAX_QUANTITY
+  );
+};
+interface CartState {
   items: CartItem[];
-  addToCart: (item: Omit<CartItem, "quantity">) => void;
-  updateQuantity: (id: string | number, quantity: number) => void;
-  removeItem: (id: string | number) => void;
-  clearCart: () => void;
   hydrated: boolean;
-}>({
-  items: [],
-  addToCart: () => {},
-  updateQuantity: () => {},
-  removeItem: () => {},
-  clearCart: () => {},
-  hydrated: false,
-});
-
-export const CartProvider = ({ children }: { children: React.ReactNode }) => {
-  const [items, setItems] = useState<CartItem[]>([]);
-  const [hydrated, setHydrated] = useState(false);
-  const { consent } = useCookieConsent();
-
-  // Hydrate cart — only read from storage if functional cookies are allowed (or not yet decided)
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("cart");
-      if (saved) setItems(JSON.parse(saved));
-    } catch { /* ignore */ }
-    setHydrated(true);
-  }, []);
-
-  // Persist cart — only write when functional cookies are accepted
-  useEffect(() => {
-    if (!hydrated) return;
-    if (consent.functional) {
-      localStorage.setItem("cart", JSON.stringify(items));
-    }
-  }, [items, hydrated, consent.functional]);
-
-  const addToCart = (item: Omit<CartItem, "quantity">) => {
-    setItems((prev) => {
-      const existing = prev.find((i) => i.id === item.id);
-      if (existing) {
-        return prev.map((i) =>
-          i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i
-        );
-      }
-      return [...prev, { ...item, quantity: 1, color: "Default", size: "Standard" }];
-    });
-  };
-
-  const updateQuantity = (id: string | number, quantity: number) => {
-    if (quantity <= 0) {
-      setItems((prev) => prev.filter((item) => item.id !== id));
-    } else {
-      setItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, quantity } : item))
+  addToCart: (item: Omit<CartItem, "quantity">) => void;
+  updateQuantity: (id: string, quantity: number) => void;
+  removeItem: (id: string) => void;
+  clearCart: () => void;
+  removePurchased: (items: { id: string; quantity: number }[]) => void;
+}
+const CartContext = createContext<CartState | null>(null);
+export function CartProvider({ children }: { children: ReactNode }) {
+  const [items, update] = useBrowserStorage("metamart_cart_v2", validItem);
+  const hydrated = useHydrated();
+  const addToCart = useCallback(
+    (item: Omit<CartItem, "quantity">) => {
+      update((prev) => {
+        const existing = prev.find((i) => i.id === item.id);
+        return existing
+          ? prev.map((i) =>
+              i.id === item.id
+                ? { ...i, quantity: Math.min(MAX_QUANTITY, i.quantity + 1) }
+                : i,
+            )
+          : [...prev, { ...item, quantity: 1 }];
+      });
+    },
+    [update],
+  );
+  const updateQuantity = useCallback(
+    (id: string, quantity: number) => {
+      if (!Number.isInteger(quantity) || quantity > MAX_QUANTITY) return;
+      update((prev) =>
+        quantity <= 0
+          ? prev.filter((i) => i.id !== id)
+          : prev.map((i) => (i.id === id ? { ...i, quantity } : i)),
       );
-    }
-  };
-
-  const removeItem = (id: string | number) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  const clearCart = () => {
-    setItems([]);
-    localStorage.removeItem("cart");
-  };
-
+    },
+    [update],
+  );
+  const removeItem = useCallback(
+    (id: string) => update((prev) => prev.filter((i) => i.id !== id)),
+    [update],
+  );
+  const clearCart = useCallback(() => update(() => []), [update]);
+  const removePurchased = useCallback(
+    (purchased: { id: string; quantity: number }[]) =>
+      update((prev) =>
+        prev
+          .map((item) => ({
+            ...item,
+            quantity:
+              item.quantity -
+              (purchased.find((p) => p.id === item.id)?.quantity || 0),
+          }))
+          .filter((item) => item.quantity > 0),
+      ),
+    [update],
+  );
   return (
     <CartContext.Provider
-      value={{ items, addToCart, updateQuantity, removeItem, clearCart, hydrated }}
+      value={{
+        items,
+        hydrated,
+        addToCart,
+        updateQuantity,
+        removeItem,
+        clearCart,
+        removePurchased,
+      }}
     >
       {children}
     </CartContext.Provider>
   );
-};
-
-export const useCart = () => useContext(CartContext);
+}
+export function useCart() {
+  const value = useContext(CartContext);
+  if (!value) throw new Error("CartProvider is missing");
+  return value;
+}

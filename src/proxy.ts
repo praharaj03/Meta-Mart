@@ -1,17 +1,9 @@
-import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
-import { NextResponse } from 'next/server';
-import { CLERK_ENABLED } from '@/config/clerk';
-
-const isPublicRoute = createRouteMatcher(['/', '/shop(.*)', '/faq(.*)', '/contact(.*)', '/login(.*)', '/register(.*)']);
-
-const clerkProxy = clerkMiddleware(async (auth, req) => {
-  if (!isPublicRoute(req)) {
-    await auth.protect();
-  }
-});
-
-export default CLERK_ENABLED ? clerkProxy : () => NextResponse.next();
-
+import { clerkMiddleware } from "@clerk/nextjs/server";
+// Session context only. Every private server resource checks access itself.
+export default clerkMiddleware();
 export const config = {
-  matcher: ['/((?!_next|api|.*\\..*).*)'],
+  matcher: [
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|ttf|woff2?|ico|csv|pdf|zip|webmanifest)).*)",
+    "/api/(.*)",
+  ],
 };

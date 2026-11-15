@@ -1,100 +1,168 @@
-import { NextRequest, NextResponse } from 'next/server';
-import Stripe from 'stripe';
-import { connectDB } from '@/lib/db';
-import { Order } from '@/models/Order';
-import { BlockedUser } from '@/models/BlockedUser';
-import { SHIPPING_FREE_THRESHOLD, STANDARD_SHIPPING } from '@/lib/currency';
-import { validateCoupon } from '@/lib/coupon';
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_missing');
-
+import { randomUUID } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { Order } from "@/models/Order";
+import { Product } from "@/models/Product";
+import { Coupon } from "@/models/Coupon";
+import { requireUser } from "@/lib/auth";
+import { readBody, sameOrigin, textField, fail, HttpError } from "@/lib/http";
+import { rateLimit } from "@/lib/rate-limit";
+import { assertNotBlocked, parseAddress, quoteCart } from "@/lib/checkout";
+import { getStripe } from "@/lib/stripe";
+import { toPaise } from "@/lib/currency";
+export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
-  if (!process.env.STRIPE_SECRET_KEY) return NextResponse.json({ error: 'Stripe is not configured. Add STRIPE_SECRET_KEY.' }, { status: 503 });
-  const { items, address, userEmail, userName, couponCode } = await req.json();
-
-  const orderId = `ORD${Date.now()}`;
-  const subtotal = items.reduce((s: number, i: { price: number; quantity: number }) => s + i.price * i.quantity, 0);
-  const shipping = subtotal >= SHIPPING_FREE_THRESHOLD ? 0 : STANDARD_SHIPPING;
-  const tax = subtotal * 0.08;
-  const rawTotal = subtotal + shipping + tax;
-  const coupon = typeof couponCode === 'string' && couponCode.trim()
-    ? await validateCoupon(couponCode, rawTotal)
-    : null;
-  if (coupon && !coupon.valid) {
-    return NextResponse.json({ error: coupon.error }, { status: coupon.status });
-  }
-  const discount = coupon?.valid ? coupon.discount : 0;
-  const finalTotal = Number(Math.max(0, rawTotal - discount).toFixed(2));
-  const addressStr = `${address.address}, ${address.city} - ${address.pincode}`;
-
-  await connectDB();
-  const isBlocked = await BlockedUser.exists({ email: userEmail.toLowerCase() });
-  if (isBlocked) return NextResponse.json({ error: 'Your account has been blocked. Please contact support.' }, { status: 403 });
-
-  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = items.map(
-    (item: { name: string; price: number; quantity: number; image: string }) => ({
-      price_data: {
-        currency: 'inr',
-        product_data: { name: item.name, images: [item.image] },
-        // Stripe accepts INR in paise; product prices are stored in rupees.
-        unit_amount: Math.round(item.price * 100),
+  try {
+    sameOrigin(req);
+    const user = await requireUser();
+    await rateLimit(req, "checkout", 10, user.id);
+    await assertNotBlocked(user.email);
+    const body = await readBody(req);
+    const requestId = textField(body.requestId, "checkout reference", 80);
+    if (!/^[a-zA-Z0-9-]{16,80}$/.test(requestId))
+      throw new HttpError(400, "Invalid checkout reference");
+    const checkoutKey = `${user.id}:${requestId}`,
+      stripe = getStripe();
+    let order = await Order.findOne({ checkoutKey });
+    if (!order) {
+      const address = parseAddress(body.address),
+        orderId = `ORD-${randomUUID()}`,
+        expiresAt = new Date(Date.now() + 35 * 60_000);
+      try {
+        await Order.db.transaction(async (session) => {
+          const quote = await quoteCart(body.items, body.couponCode, session);
+          if (
+            typeof body.expectedTotal !== "number" ||
+            Math.round(body.expectedTotal * 100) !== toPaise(quote.total)
+          )
+            throw new HttpError(
+              409,
+              "Prices changed. Refresh checkout to review the new total before paying.",
+            );
+          for (const item of quote.items) {
+            if (!item.trackedStock) continue;
+            const result = await Product.updateOne(
+              { _id: item.id, stock: { $gte: item.quantity } },
+              { $inc: { stock: -item.quantity } },
+              { session },
+            );
+            if (!result.modifiedCount)
+              throw new HttpError(409, `Not enough stock for ${item.name}`);
+          }
+          if (quote.couponCode) {
+            const result = await Coupon.updateOne(
+              {
+                code: quote.couponCode,
+                $or: [
+                  { maxUses: { $lte: 0 } },
+                  { $expr: { $lt: ["$usedCount", "$maxUses"] } },
+                ],
+              },
+              { $inc: { usedCount: 1 } },
+              { session },
+            );
+            if (!result.modifiedCount)
+              throw new HttpError(409, "Coupon usage limit reached");
+          }
+          await Order.create(
+            [
+              {
+                orderId,
+                checkoutKey,
+                userId: user.id,
+                userEmail: user.email,
+                userName: address.name,
+                items: quote.items,
+                total: quote.total,
+                subtotal: quote.subtotal,
+                shipping: quote.shipping,
+                tax: 0,
+                currency: "inr",
+                couponCode: quote.couponCode || undefined,
+                couponDiscount: quote.discount,
+                couponReserved: !!quote.couponCode,
+                address: `${address.address}, ${address.city}, ${address.state} - ${address.pincode}`,
+                shippingAddress: address,
+                status: "pending",
+                paymentStatus: "unpaid",
+                inventoryReserved: true,
+                reservationExpiresAt: expiresAt,
+                history: [
+                  {
+                    status: "pending",
+                    at: new Date(),
+                    note: "Awaiting payment",
+                  },
+                ],
+              },
+            ],
+            { session },
+          );
+        });
+      } catch (error) {
+        if ((error as { code?: number }).code !== 11000) throw error;
+      }
+      order = await Order.findOne({ checkoutKey });
+    }
+    if (!order)
+      throw new HttpError(409, "Checkout is being prepared. Please retry.");
+    if (order.status !== "pending")
+      throw new HttpError(
+        409,
+        "This checkout has completed or expired. Return to your cart to start a new one.",
+      );
+    if (order.stripeSessionId) {
+      const checkout = await stripe.checkout.sessions.retrieve(
+        order.stripeSessionId,
+      );
+      if (checkout.status !== "open")
+        throw new HttpError(
+          409,
+          "This checkout has completed or expired. Return to your cart to start a new one.",
+        );
+      return NextResponse.json({ url: checkout.url });
+    }
+    if (
+      !order.reservationExpiresAt ||
+      order.reservationExpiresAt.getTime() < Date.now() + 30 * 60_000
+    )
+      throw new HttpError(
+        409,
+        "Checkout reservation expired. Return to your cart to start a new one.",
+      );
+    const origin = process.env.NEXT_PUBLIC_SITE_URL || req.nextUrl.origin;
+    // Stable parameters and key allow recovery after an ambiguous network failure.
+    const checkout = await stripe.checkout.sessions.create(
+      {
+        mode: "payment",
+        payment_method_types: ["card"],
+        customer_email: order.userEmail,
+        line_items: [
+          {
+            price_data: {
+              currency: "inr",
+              product_data: {
+                name: `MetaMart order ${order.orderId}`,
+                description: `${order.items.length} product(s), delivery and any discount included`,
+              },
+              unit_amount: toPaise(order.total),
+            },
+            quantity: 1,
+          },
+        ],
+        metadata: { orderId: order.orderId, userId: user.id },
+        client_reference_id: order.orderId,
+        expires_at: Math.floor(order.reservationExpiresAt.getTime() / 1000),
+        success_url: `${origin}/orders?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/checkout?cancelled=1`,
       },
-      quantity: item.quantity,
-    }),
-  );
-  if (shipping > 0) {
-    lineItems.push({
-      price_data: {
-        currency: 'inr',
-        product_data: { name: 'Shipping' },
-        unit_amount: Math.round(shipping * 100),
-      },
-      quantity: 1,
-    });
+      { idempotencyKey: checkoutKey },
+    );
+    await Order.updateOne(
+      { orderId: order.orderId },
+      { $set: { stripeSessionId: checkout.id } },
+    );
+    return NextResponse.json({ url: checkout.url });
+  } catch (error) {
+    return fail(error);
   }
-  if (tax > 0) {
-    lineItems.push({
-      price_data: {
-        currency: 'inr',
-        product_data: { name: 'Tax (8%)' },
-        unit_amount: Math.round(tax * 100),
-      },
-      quantity: 1,
-    });
-  }
-
-  const stripeCoupon = coupon?.valid && discount > 0
-    ? await stripe.coupons.create({
-        amount_off: Math.round(discount * 100),
-        currency: 'inr',
-        duration: 'once',
-        name: `${coupon.code} discount`,
-      })
-    : null;
-
-  const session = await stripe.checkout.sessions.create({
-    payment_method_types: ['card'],
-    mode: 'payment',
-    line_items: lineItems,
-    ...(stripeCoupon ? { discounts: [{ coupon: stripeCoupon.id }] } : {}),
-    metadata: { orderId },
-    success_url: `${req.headers.get('origin')}/orders?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${req.headers.get('origin')}/checkout`,
-  });
-
-  const order = await Order.create({
-    orderId,
-    userEmail,
-    userName,
-    items,
-    total: finalTotal,
-    couponCode: coupon?.valid ? coupon.code : undefined,
-    couponDiscount: discount,
-    address: addressStr,
-    status: 'pending',
-    stripeSessionId: session.id,
-  });
-
-
-  return NextResponse.json({ url: session.url });
 }

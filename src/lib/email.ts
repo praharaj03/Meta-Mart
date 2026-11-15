@@ -1,94 +1,61 @@
-import { sendMail, baseTemplate, detailsTable, infoBox, itemsTable, stepsList } from './mailer';
-
-type OrderItem = { name: string; quantity: number; price: number };
-type EmailOrder = {
+import { sendMail, escapeHtml } from "./mailer";
+import { formatINR } from "./currency";
+import { STORE_URL, SUPPORT_EMAIL } from "./store";
+type MailOrder = {
   orderId: string;
   userEmail: string;
   userName?: string;
   total: number;
   address?: string;
-  items: OrderItem[];
+  cancelReason?: string;
+  returnReason?: string;
+  refundStatus?: string;
+  status?: string;
+  items: { name: string; price: number; quantity: number }[];
 };
-
-function getArrival() {
-  const d = new Date();
-  d.setDate(d.getDate() + 5);
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-}
-
-export async function sendPurchaseEmail(order: EmailOrder) {
-  const name = order.userName || 'there';
-  const body = `
-    <p style="color:#374151;font-size:15px;margin:0 0 6px;">Hi <strong>${name}</strong>,</p>
-    <p style="color:#6b7280;font-size:14px;margin:0 0 28px;line-height:1.6;">
-      Thank you for your order! We've received your payment and are preparing your items for dispatch.
-    </p>
-    ${detailsTable([
-      ['Order ID', `#${order.orderId}`],
-      ['Order Date', new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })],
-      ['Estimated Delivery', getArrival()],
-      ['Order Total', `Rs. ${order.total.toFixed(2)}`, '#7c3aed'],
-    ])}
-    ${itemsTable(order.items)}
-    ${order.address ? infoBox('#f5f3ff', '#c4b5fd', '#5b21b6', '#6d28d9', '&#128205; Delivery Address', order.address) : ''}
-    ${stepsList([
-      'Order confirmed &amp; payment received',
-      'Items being packed by our team',
-      'Shipped &amp; out for delivery',
-      `Estimated delivery by <strong>${getArrival()}</strong>`,
-    ], '#7c3aed')}
-    ${infoBox('#f0fdf4', '#86efac', '#166534', '#15803d', '&#128230; Track Your Order', 'You can track your order status anytime on the <a href="https://meta-mart-sable.vercel.app/orders" style="color:#16a34a;font-weight:600;">Orders page</a>.')}
-    <p style="color:#6b7280;font-size:13px;margin:0 0 6px;">Questions? We\'re here to help:</p>
-    <p style="margin:0;"><a href="mailto:devopspraharaj25@gmail.com" style="color:#7c3aed;font-size:13px;font-weight:600;text-decoration:none;">devopspraharaj25@gmail.com</a></p>
-  `;
-
-  const html = baseTemplate(
-    'linear-gradient(135deg,#1a0a2e 0%,#4c1d95 100%)',
-    '&#127881;',
-    'Order Confirmed!',
-    `Order #${order.orderId} is being prepared`,
-    body
+export async function sendOrderEmail(
+  order: MailOrder,
+  type: string,
+  key?: string,
+) {
+  const titles: Record<string, string> = {
+    purchase: "Payment received",
+    delivery: "Order delivered",
+    cancelled: "Order cancelled",
+    return_requested: "Return requested",
+    replacement_requested: "Replacement requested",
+  };
+  const messages: Record<string, string> = {
+    purchase: ["cancelled", "refunded"].includes(order.status || "")
+      ? "Payment was received for an order that has since been cancelled. Check Orders for refund progress."
+      : "Your payment is confirmed. We will update your order when it is dispatched.",
+    delivery:
+      "Your order has been marked delivered. You can request a return within 30 days of delivery.",
+    cancelled:
+      "Your order has been cancelled. Any captured payment will be refunded to the original payment method. Check Orders for refund progress; processing times depend on your bank.",
+    return_requested:
+      "We received your return request. Our team will arrange the next steps. A refund is issued after the return is received and checked.",
+    replacement_requested:
+      "We received your replacement request. Our team will arrange the next steps.",
+  };
+  const title = titles[type] || "Order update";
+  const rows = order.items
+    .map(
+      (item) =>
+        `<tr><td style="padding:10px 0">${escapeHtml(item.name)} × ${item.quantity}</td><td style="text-align:right">${formatINR(item.price * item.quantity)}</td></tr>`,
+    )
+    .join("");
+  const html = `<!doctype html><html><body style="margin:0;background:#090d12;color:#e8edf2;font-family:Arial,sans-serif;padding:24px"><main style="max-width:560px;margin:auto;background:#121a23;border:1px solid #293441;border-radius:16px;padding:28px"><p style="color:#34d399;font-size:22px;font-weight:bold">MetaMart</p><h1 style="font-size:24px">${title}</h1><p>Hello ${escapeHtml(order.userName || "there")},</p><p style="line-height:1.7">${messages[type] || "Your order has been updated."}</p><p>Order: ${escapeHtml(order.orderId)}</p><table style="width:100%;font-size:14px">${rows}</table><p style="font-weight:bold">Total: ${formatINR(order.total)}</p><p style="line-height:1.7">${escapeHtml(order.address)}</p><a href="${STORE_URL}/orders" style="color:#34d399">View your orders</a><p style="font-size:12px;color:#a7b5c4">Questions? ${SUPPORT_EMAIL}</p></main></body></html>`;
+  return sendMail(
+    order.userEmail,
+    `${title} · ${order.orderId} | MetaMart`,
+    html,
+    key,
   );
-
-  return sendMail(order.userEmail, `Order Confirmed — #${order.orderId} | MetaMart`, html);
 }
-
-export async function sendDeliveryEmail(order: EmailOrder) {
-  const name = order.userName || 'there';
-  const body = `
-    <p style="color:#374151;font-size:15px;margin:0 0 6px;">Hi <strong>${name}</strong>,</p>
-    <p style="color:#6b7280;font-size:14px;margin:0 0 28px;line-height:1.6;">
-      Great news! Your MetaMart order has been successfully delivered. We hope you love your purchase!
-    </p>
-    ${detailsTable([
-      ['Order ID', `#${order.orderId}`],
-      ['Delivered On', new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })],
-      ['Order Total', `Rs. ${order.total.toFixed(2)}`, '#059669'],
-    ])}
-    ${itemsTable(order.items)}
-    ${infoBox('#f0fdf4', '#86efac', '#166534', '#15803d', '&#9989; Delivery Complete', 'Your order has been marked as delivered. If you have any issues with your items, you can request a return within <strong>7 days</strong> from the Orders page.')}
-    ${infoBox('#fffbeb', '#fcd34d', '#92400e', '#b45309', '&#128260; Not satisfied?', 'You have <strong>7 days</strong> from delivery to request a return or replacement. Visit your <a href="https://meta-mart-sable.vercel.app/orders" style="color:#d97706;font-weight:600;">Orders page</a> to get started.')}
-    <p style="color:#6b7280;font-size:13px;margin:0 0 6px;">Questions? We\'re here to help:</p>
-    <p style="margin:0;"><a href="mailto:devopspraharaj25@gmail.com" style="color:#059669;font-size:13px;font-weight:600;text-decoration:none;">devopspraharaj25@gmail.com</a></p>
-  `;
-
-  const html = baseTemplate(
-    'linear-gradient(135deg,#064e3b 0%,#065f46 100%)',
-    '&#127968;',
-    'Order Delivered!',
-    `Your order #${order.orderId} has arrived`,
-    body
-  );
-
-  return sendMail(order.userEmail, `Delivered — #${order.orderId} | MetaMart`, html);
-}
-
-export async function sendOrderStatusEmail(order: EmailOrder, status: 'cancelled' | 'return_requested' | 'replacement_requested', reason?: string) {
-  const titles = { cancelled: 'Order Cancelled', return_requested: 'Return Request Received', replacement_requested: 'Replacement Requested' };
-  const isCancelled = status === 'cancelled';
-  const isReplacement = status === 'replacement_requested';
-  const rows: [string, string, string?][] = [['Order ID', `#${order.orderId}`], ['Request', titles[status]]];
-  if (isCancelled || !isReplacement) rows.push(['Amount', `Rs. ${order.total.toFixed(2)}`, '#16a34a']);
-  const body = `<p style="color:#374151;font-size:15px;margin:0 0 18px;">Hi <strong>${order.userName || 'there'}</strong>,</p><p style="color:#6b7280;font-size:14px;margin:0 0 22px;line-height:1.6;">${isCancelled ? `Your order has been cancelled. Reason: ${reason || 'Not provided'}.` : `We received your ${isReplacement ? 'replacement' : 'return and refund'} request. Reason: ${reason || 'Not provided'}.`}</p>${detailsTable(rows)}${infoBox('#f0fdf4', '#86efac', '#166534', '#15803d', isCancelled ? 'Cancellation received' : 'Next steps', isCancelled ? 'If your payment was captured, the refund will be processed to your original payment method.' : isReplacement ? 'Our team will arrange pickup and dispatch the replacement after checking the returned item.' : 'Our team will arrange pickup and process the refund after checking the returned item.')}`;
-  return sendMail(order.userEmail, `${titles[status]} - #${order.orderId} | MetaMart`, baseTemplate('linear-gradient(135deg,#052e16,#166534)', '&#128230;', titles[status], `Update for order #${order.orderId}`, body));
-}
+export const sendPurchaseEmail = (order: MailOrder) =>
+  sendOrderEmail(order, "purchase");
+export const sendDeliveryEmail = (order: MailOrder) =>
+  sendOrderEmail(order, "delivery");
+export const sendOrderStatusEmail = (order: MailOrder, status: string) =>
+  sendOrderEmail(order, status);
