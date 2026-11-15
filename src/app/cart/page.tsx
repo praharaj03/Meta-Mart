@@ -13,6 +13,7 @@ import { Quote } from "@/types/store";
 export default function CartPage() {
   const { items, updateQuantity, removeItem, hydrated } = useCart();
   const quote = useCartQuote(items, hydrated);
+  const cartQuote = quote.previewQuote;
   const [code, setCode] = useState("");
   const [couponError, setCouponError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,7 +29,7 @@ export default function CartPage() {
           items: items.map(({ id, quantity }) => ({ id, quantity })),
         }),
       );
-      quote.setCoupon(result.couponCode);
+      quote.setCoupon(result.couponCode, result);
     } catch (e) {
       setCouponError(e instanceof Error ? e.message : "Unable to apply coupon");
     } finally {
@@ -79,8 +80,8 @@ export default function CartPage() {
                     </Link>
                     <p className="muted text-sm mt-1">
                       {formatINR(
-                        quote.quote?.items.find((i) => i.id === item.id)
-                          ?.price ?? item.price,
+                        cartQuote?.items.find((i) => i.id === item.id)?.price ??
+                          item.price,
                       )}{" "}
                       each
                     </p>
@@ -120,7 +121,7 @@ export default function CartPage() {
                       </button>
                       <b>
                         {formatINR(
-                          (quote.quote?.items.find((i) => i.id === item.id)
+                          (cartQuote?.items.find((i) => i.id === item.id)
                             ?.price ?? item.price) * item.quantity,
                         )}
                       </b>
@@ -137,16 +138,15 @@ export default function CartPage() {
             </div>
             <aside className="panel p-5 sm:p-6 lg:sticky lg:top-28">
               <h2 className="font-bold text-xl mb-5">Order summary</h2>
-              {quote.loading ? (
-                <p role="status" className="muted">
-                  Checking prices and availability…
-                </p>
-              ) : quote.error ? (
+              {cartQuote && (
+                <div aria-live="polite" aria-atomic="true">
+                  <OrderSummary quote={cartQuote} />
+                </div>
+              )}
+              {quote.error && (
                 <p role="alert" className="error">
                   {quote.error}
                 </p>
-              ) : (
-                quote.quote && <OrderSummary quote={quote.quote} />
               )}
               <form
                 onSubmit={apply}
@@ -188,7 +188,7 @@ export default function CartPage() {
                   {couponError}
                 </p>
               )}
-              {quote.quote && !quote.loading && (
+              {cartQuote && !quote.error && (
                 <Link href="/checkout" className="button-primary w-full mt-6">
                   Continue to checkout →
                 </Link>

@@ -34,6 +34,11 @@ export interface Quote {
   discount: number;
   total: number;
   couponCode: string;
+  coupon?: {
+    discountType: "percent" | "flat";
+    discountValue: number;
+    minOrder: number;
+  } | null;
 }
 export interface OrderView {
   orderId: string;

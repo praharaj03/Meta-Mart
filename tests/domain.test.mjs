@@ -15,7 +15,7 @@ load.extensions[".ts"] = (module, filename) =>
     }).outputText,
     filename,
   );
-const { calculateTotals } = load("../src/lib/pricing.ts");
+const { calculateTotals, previewCartQuote } = load("../src/lib/pricing.ts");
 const { toPaise, formatINR } = load("../src/lib/currency.ts");
 const { canCancel, canReturn, canTransition } = load(
   "../src/lib/order-policy.ts",
@@ -40,6 +40,43 @@ test("shipping boundary and discount cannot erase delivery", () => {
   assert.equal(calculateTotals([{ price: 499, quantity: 1 }]).shipping, 0);
   assert.equal(calculateTotals([{ price: 100, quantity: 1 }], 1000).total, 99);
   assert.equal(calculateTotals([{ price: 499, quantity: 1 }], 499).total, 0);
+});
+
+test("cart previews retain verified prices and recalculate delivery and coupon rules", () => {
+  const item = {
+    id: "lamp",
+    name: "Lamp",
+    image: "/logo.png",
+    price: 399,
+    quantity: 1,
+  };
+  const verified = {
+    items: [{ ...item, price: 449, quantity: 2 }],
+    ...calculateTotals([{ price: 449, quantity: 2 }], 89.8),
+    couponCode: "SAVE10",
+    coupon: { discountType: "percent", discountValue: 10, minOrder: 500 },
+  };
+  const increased = previewCartQuote(
+    [{ ...item, quantity: 3 }],
+    "SAVE10",
+    verified,
+  );
+  assert.equal(increased.subtotal, 1347);
+  assert.equal(increased.shipping, 0);
+  assert.equal(increased.discount, 134.7);
+  assert.equal(increased.total, 1212.3);
+  const decreased = previewCartQuote([item], "SAVE10", verified);
+  assert.equal(decreased.subtotal, 449);
+  assert.equal(decreased.shipping, 99);
+  assert.equal(decreased.discount, 0);
+  assert.equal(decreased.total, 548);
+  assert.equal(previewCartQuote([item], "", verified).discount, 0);
+  const flat = {
+    ...verified,
+    coupon: { discountType: "flat", discountValue: 1000, minOrder: 0 },
+  };
+  assert.equal(previewCartQuote([item], "SAVE10", flat).total, 99);
+  assert.equal(previewCartQuote([item], "").total, 498);
 });
 test("cart IDs and quantities reject tampering and merge duplicate products", () => {
   const id = "abcdef123456abcdef123456";

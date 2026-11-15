@@ -119,6 +119,138 @@ test("browse, save, add to cart and change quantity in rupees", async ({
     fullPage: true,
   });
 });
+test("cart totals update immediately during slow quantity checks", async ({
+  page,
+}) => {
+  await page.addInitScript((product) => {
+    localStorage.setItem(
+      "metamart_cart_v2",
+      JSON.stringify([
+        {
+          id: product._id,
+          name: product.name,
+          image: product.image,
+          price: product.price,
+          quantity: 1,
+        },
+      ]),
+    );
+  }, products[1]);
+  let hold = false;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/cart/quote", async (route) => {
+    const { items: requested } = route.request().postDataJSON();
+    if (hold) await pending;
+    const items = requested.map((item: { id: string; quantity: number }) => ({
+      ...item,
+      name: products[1].name,
+      image: products[1].image,
+      price: 449,
+    }));
+    const subtotal = items[0].quantity * 449;
+    const shipping = subtotal >= 499 ? 0 : 99;
+    await route.fulfill({
+      json: {
+        items,
+        subtotal,
+        shipping,
+        tax: 0,
+        discount: 0,
+        total: subtotal + shipping,
+        couponCode: "",
+      },
+    });
+  });
+  await page.goto("/cart", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Essential only" }).click();
+  const summary = page.locator("aside");
+  const total = summary
+    .locator("dl > div")
+    .filter({ has: page.locator("dt", { hasText: /^Total$/ }) })
+    .locator("dd");
+  const delivery = summary
+    .locator("dl > div")
+    .filter({ has: page.locator("dt", { hasText: /^Delivery$/ }) })
+    .locator("dd");
+  const increase = page.getByRole("button", {
+    name: "Increase quantity of Desk lamp",
+  });
+  const decrease = page.getByRole("button", {
+    name: "Decrease quantity of Desk lamp",
+  });
+  await expect(total).toHaveText("₹548.00");
+  hold = true;
+  try {
+    const request = page.waitForRequest("**/api/cart/quote");
+    await increase.click();
+    await request;
+    await expect(total).toHaveText("₹898.00");
+    await expect(delivery).toHaveText("Free");
+    await expect(
+      page.getByText("Checking prices and availability…"),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Continue to checkout" }),
+    ).toBeVisible();
+    await increase.click();
+    await expect(total).toHaveText("₹1,347.00");
+    await decrease.click();
+    await expect(total).toHaveText("₹898.00");
+    await decrease.click();
+    await expect(total).toHaveText("₹548.00");
+    await expect(delivery).toHaveText("₹99.00");
+  } finally {
+    release();
+  }
+  await expect(total).toHaveText("₹548.00");
+  await decrease.click();
+  await expect(
+    page.getByRole("heading", { name: "Your cart is waiting." }),
+  ).toBeVisible();
+});
+
+test("cart preserves instant totals and reports failed stock checks", async ({
+  page,
+}) => {
+  await page.addInitScript((product) => {
+    localStorage.setItem(
+      "metamart_cart_v2",
+      JSON.stringify([
+        {
+          id: product._id,
+          name: product.name,
+          image: product.image,
+          price: product.price,
+          quantity: 1,
+        },
+      ]),
+    );
+  }, products[0]);
+  await page.goto("/cart", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Essential only" }).click();
+  await expect(page.getByText("₹1,299.00", { exact: true })).toHaveCount(3);
+  await page.route("**/api/cart/quote", (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: "Not enough stock for Everyday headphones" },
+    }),
+  );
+  await page
+    .getByRole("button", { name: "Increase quantity of Everyday headphones" })
+    .click();
+  await expect(page.getByText("₹2,598.00", { exact: true })).toHaveCount(3);
+  await expect(page.locator("main").getByRole("alert")).toHaveText(
+    "Not enough stock for Everyday headphones",
+  );
+  await expect(page.getByText("₹2,598.00", { exact: true })).toHaveCount(3);
+  await expect(
+    page.getByRole("link", { name: "Continue to checkout" }),
+  ).toHaveCount(0);
+});
+
 test("search, filters and no-results state have real interactions", async ({
   page,
 }) => {

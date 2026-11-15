@@ -45,5 +45,6 @@ export async function validateCoupon(
     discount: Math.round(discount * 100) / 100,
     discountType: coupon.discountType,
     discountValue: coupon.discountValue,
+    minOrder: coupon.minOrder,
   };
 }

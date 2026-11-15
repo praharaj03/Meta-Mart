@@ -49,6 +49,13 @@ export async function quoteCart(
     items,
     ...calculateTotals(items, coupon?.discount || 0),
     couponCode: coupon?.code || "",
+    coupon: coupon
+      ? {
+          discountType: coupon.discountType,
+          discountValue: coupon.discountValue,
+          minOrder: coupon.minOrder,
+        }
+      : null,
   };
 }
 export async function assertNotBlocked(email: string) {

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useBrowserStorage } from "./useBrowserStorage";
 import { CartItem, Quote } from "@/types/store";
 import { fetchJSON, jsonRequest } from "@/lib/client";
+import { previewCartQuote } from "@/lib/pricing";
 const validCode = (value: unknown): value is string =>
   typeof value === "string";
 export function useCartQuote(items: CartItem[], hydrated: boolean) {
@@ -25,16 +26,19 @@ export function useCartQuote(items: CartItem[], hydrated: boolean) {
         ...jsonRequest(JSON.parse(key)),
         signal: controller.signal,
       })
-        .then((quote) => setResult({ key, quote }))
+        .then((quote) => {
+          if (!controller.signal.aborted) setResult({ key, quote });
+        })
         .catch((error) => {
           if (!controller.signal.aborted)
-            setResult({
+            setResult((previous) => ({
+              ...previous,
               key,
               error:
                 error instanceof Error
                   ? error.message
                   : "Unable to calculate total",
-            });
+            }));
         });
     }, 180);
     return () => {
@@ -42,11 +46,33 @@ export function useCartQuote(items: CartItem[], hydrated: boolean) {
       controller.abort();
     };
   }, [key, hydrated, items.length]);
+  const quote = result.key === key && !result.error ? result.quote : undefined;
+  let previewQuote = quote;
+  let previewError: string | undefined;
+  if (!previewQuote && hydrated && items.length) {
+    try {
+      previewQuote = previewCartQuote(items, couponCode, result.quote);
+    } catch (error) {
+      previewError =
+        error instanceof Error ? error.message : "Unable to calculate total";
+    }
+  }
   return {
-    quote: result.key === key ? result.quote : undefined,
-    error: result.key === key ? result.error : undefined,
+    quote,
+    previewQuote,
+    error: (result.key === key ? result.error : undefined) || previewError,
     loading: !!items.length && (!hydrated || result.key !== key),
     couponCode,
-    setCoupon: (code: string) => setCodes(() => (code ? [code] : [])),
+    setCoupon: (code: string, verified?: Quote) => {
+      if (verified)
+        setResult({
+          key: JSON.stringify({
+            items: items.map(({ id, quantity }) => ({ id, quantity })),
+            couponCode: code,
+          }),
+          quote: verified,
+        });
+      setCodes(() => (code ? [code] : []));
+    },
   };
 }
