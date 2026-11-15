@@ -67,7 +67,7 @@ const fields: {
 ];
 export default function CheckoutPage() {
   const cart = useCart();
-  const quote = useCartQuote(cart.items, cart.hydrated);
+  const quote = useCartQuote(cart.items, cart.hydrated, cart.restoreItems);
   const { user, isLoaded } = useAppAuth();
   const [form, setForm] = useState(EMPTY);
   const [restored, setRestored] = useState(false);

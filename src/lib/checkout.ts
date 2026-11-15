@@ -9,22 +9,40 @@ import { calculateTotals } from "./pricing";
 import { validateCoupon } from "./coupon";
 export { parseItems, parseAddress } from "./validation";
 import { parseItems } from "./validation";
+import { recoverCartItems, savedCartIdentities } from "./cart-recovery";
 export async function quoteCart(
   input: unknown,
   couponCode?: unknown,
   session?: ClientSession,
+  recoverSavedItems = false,
 ) {
   await connectDB();
-  const requested = parseItems(input);
+  let requested = parseItems(input);
   const query = Product.find({
     _id: { $in: requested.map((item) => item.id) },
-    active: { $ne: false },
   });
   if (session) query.session(session);
   const products = await query.lean();
+  if (recoverSavedItems) {
+    const missing = savedCartIdentities(input).filter(
+      (item) => !products.some((product) => product._id.toString() === item.id),
+    );
+    if (missing.length) {
+      const candidates = await Product.find({
+        active: { $ne: false },
+        $or: missing.map(({ name, image }) => ({ name, image })),
+      }).lean();
+      const known = new Set(products.map((product) => product._id.toString()));
+      products.push(
+        ...candidates.filter((product) => !known.has(product._id.toString())),
+      );
+      // Re-parse to merge aliases and enforce quantity limits on canonical IDs.
+      requested = parseItems(recoverCartItems(requested, input, products));
+    }
+  }
   const items = requested.map((item) => {
     const product = products.find((p) => p._id.toString() === item.id);
-    if (!product)
+    if (!product || product.active === false)
       throw new HttpError(
         409,
         "A product is no longer available. Please update your cart.",

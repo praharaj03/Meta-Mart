@@ -11,8 +11,9 @@ import { formatINR } from "@/lib/currency";
 import { fetchJSON, jsonRequest } from "@/lib/client";
 import { Quote } from "@/types/store";
 export default function CartPage() {
-  const { items, updateQuantity, removeItem, hydrated } = useCart();
-  const quote = useCartQuote(items, hydrated);
+  const { items, updateQuantity, removeItem, hydrated, restoreItems } =
+    useCart();
+  const quote = useCartQuote(items, hydrated, restoreItems);
   const cartQuote = quote.previewQuote;
   const [code, setCode] = useState("");
   const [couponError, setCouponError] = useState("");

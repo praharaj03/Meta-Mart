@@ -251,6 +251,97 @@ test("cart preserves instant totals and reports failed stock checks", async ({
   ).toHaveCount(0);
 });
 
+test("outdated saved cart IDs recover and persist the current product", async ({
+  page,
+}) => {
+  const oldId = "abcdef123456abcdef123450";
+  await page.addInitScript(
+    ({ product, oldId }) => {
+      localStorage.setItem(
+        "metamart_cart_v2",
+        JSON.stringify([
+          {
+            id: oldId,
+            name: product.name,
+            image: product.image,
+            price: 10,
+            quantity: 2,
+          },
+          {
+            id: product._id,
+            name: product.name,
+            image: product.image,
+            price: product.price,
+            quantity: 1,
+          },
+        ]),
+      );
+    },
+    { product: products[1], oldId },
+  );
+  await page.route("**/api/cart/quote", async (route) => {
+    const body = route.request().postDataJSON();
+    const quantity = body.items.reduce(
+      (sum: number, item: { quantity: number }) => sum + item.quantity,
+      0,
+    );
+    expect(
+      body.items.every(
+        (item: { name: string; image: string }) =>
+          item.name === products[1].name && item.image === products[1].image,
+      ),
+    ).toBe(true);
+    const items = [
+      {
+        id: products[1]._id,
+        name: products[1].name,
+        image: products[1].image,
+        price: products[1].price,
+        quantity,
+      },
+    ];
+    const subtotal = quantity * products[1].price;
+    await route.fulfill({
+      json: {
+        items,
+        subtotal,
+        shipping: 0,
+        tax: 0,
+        discount: 0,
+        total: subtotal,
+        couponCode: "",
+      },
+    });
+  });
+  await page.goto("/cart", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Essential only" }).click();
+  await expect(page.locator("main article")).toHaveCount(1);
+  await expect(page.getByText("₹1,197.00", { exact: true })).toHaveCount(3);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        JSON.parse(localStorage.getItem("metamart_cart_v2") || "[]"),
+      ),
+    )
+    .toEqual([
+      {
+        id: products[1]._id,
+        name: products[1].name,
+        image: products[1].image,
+        price: products[1].price,
+        quantity: 3,
+      },
+    ]);
+  await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Continue to checkout" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Increase quantity of Desk lamp" })
+    .click();
+  await expect(page.getByText("₹1,596.00", { exact: true })).toHaveCount(3);
+});
+
 test("search, filters and no-results state have real interactions", async ({
   page,
 }) => {

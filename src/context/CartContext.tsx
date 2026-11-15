@@ -25,6 +25,7 @@ interface CartState {
   removeItem: (id: string) => void;
   clearCart: () => void;
   removePurchased: (items: { id: string; quantity: number }[]) => void;
+  restoreItems: (requested: CartItem[], restored: CartItem[]) => void;
 }
 const CartContext = createContext<CartState | null>(null);
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -61,6 +62,32 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [update],
   );
   const clearCart = useCallback(() => update(() => []), [update]);
+  const restoreItems = useCallback(
+    (requested: CartItem[], restored: CartItem[]) =>
+      update((current) => {
+        // A delayed response must never overwrite edits made while it was in flight.
+        if (
+          current.length !== requested.length ||
+          current.some(
+            (item, index) =>
+              item.id !== requested[index].id ||
+              item.quantity !== requested[index].quantity ||
+              item.name !== requested[index].name ||
+              item.image !== requested[index].image ||
+              item.price !== requested[index].price,
+          )
+        )
+          return current;
+        return restored.map(({ id, name, image, price, quantity }) => ({
+          id,
+          name,
+          image,
+          price,
+          quantity,
+        }));
+      }),
+    [update],
+  );
   const removePurchased = useCallback(
     (purchased: { id: string; quantity: number }[]) =>
       update((prev) =>
@@ -85,6 +112,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         removeItem,
         clearCart,
         removePurchased,
+        restoreItems,
       }}
     >
       {children}

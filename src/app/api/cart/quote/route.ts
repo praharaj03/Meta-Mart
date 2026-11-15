@@ -7,7 +7,9 @@ export async function POST(req: NextRequest) {
     sameOrigin(req);
     await rateLimit(req, "quote", 60);
     const body = await readBody(req);
-    return NextResponse.json(await quoteCart(body.items, body.couponCode));
+    return NextResponse.json(
+      await quoteCart(body.items, body.couponCode, undefined, true),
+    );
   } catch (error) {
     return fail(error);
   }
