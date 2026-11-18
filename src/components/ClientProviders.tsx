@@ -93,6 +93,10 @@ export default function ClientProviders({
 
   return (
     <ClerkProvider
+      signInUrl="/login"
+      signUpUrl="/register"
+      signInFallbackRedirectUrl="/shop"
+      signUpFallbackRedirectUrl="/shop"
       appearance={{
         variables: {
           colorPrimary: "#34d399",

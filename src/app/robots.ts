@@ -15,6 +15,7 @@ export default function robots(): MetadataRoute.Robots {
         "/wishlist",
         "/login",
         "/register",
+        "/sso-callback",
         "/newsletter/",
       ],
     },

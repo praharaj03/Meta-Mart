@@ -2,7 +2,7 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { UserButton, SignInButton } from "@clerk/nextjs";
+import { UserButton } from "@clerk/nextjs";
 import { FiMenu, FiX, FiSearch, FiHeart, FiShoppingBag } from "react-icons/fi";
 import { useCart } from "@/context/CartContext";
 import { useWishlist } from "@/context/WishlistContext";
@@ -13,6 +13,7 @@ export default function Navbar() {
   const [query, setQuery] = useState("");
   const router = useRouter();
   const pathname = usePathname();
+  const loginHref = `/login?redirect_url=${encodeURIComponent(pathname)}`;
   const { items } = useCart();
   const wishlist = useWishlist();
   const { isSignedIn, isLoaded } = useAppAuth();
@@ -92,9 +93,9 @@ export default function Navbar() {
               (isSignedIn ? (
                 <UserButton />
               ) : (
-                <SignInButton mode="redirect">
-                  <button className="button-secondary px-3">Sign in</button>
-                </SignInButton>
+                <Link href={loginHref} className="button-secondary px-3">
+                  Sign in
+                </Link>
               ))}
           </div>
           <div className="lg:hidden">
@@ -158,11 +159,13 @@ export default function Navbar() {
               <UserButton />
             </div>
           ) : (
-            <SignInButton mode="redirect">
-              <button className="button-secondary justify-start">
-                Sign in
-              </button>
-            </SignInButton>
+            <Link
+              href={loginHref}
+              className="button-secondary justify-start"
+              onClick={() => setMenu(false)}
+            >
+              Sign in
+            </Link>
           )}
         </nav>
       )}
