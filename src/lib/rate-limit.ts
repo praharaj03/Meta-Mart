@@ -27,14 +27,14 @@ export async function rateLimit(
         $inc: { count: 1 },
         $setOnInsert: { expiresAt: new Date((bucket + 2) * window) },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: "after" },
     );
   } catch (error) {
     if ((error as { code?: number }).code !== 11000) throw error;
     record = await RateLimit.findOneAndUpdate(
       { _id: key },
       { $inc: { count: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     );
   }
   if (!record || record.count > max)

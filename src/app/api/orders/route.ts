@@ -74,7 +74,7 @@ export async function PATCH(req: NextRequest) {
             },
             $push: { history: { status, at: new Date() } },
           },
-          { new: true, session },
+          { returnDocument: "after", session },
         );
         if (!updated)
           throw new HttpError(409, "A return has already been requested");

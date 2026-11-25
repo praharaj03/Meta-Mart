@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
           },
           $setOnInsert: { email, confirmed: false },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: "after" },
       );
       const ok = await sendMail(
         email,

@@ -4,6 +4,8 @@
 
 Set the names in `.env.example` in the storefront deployment. Set `NEXT_PUBLIC_SITE_URL` to the actual HTTPS origin in production and localhost during development. Do not commit real credentials. New variables are documented without changing existing secrets.
 
+Clerk SDK telemetry is disabled by default through `next.config.ts`, including its server startup notices. The [documented Next.js opt-out](https://clerk.com/docs/guides/how-clerk-works/security/clerk-telemetry) uses `NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED=1`. To opt back in, set it to `0` and rebuild the deployment.
+
 MongoDB must support multi-document transactions (Atlas or a replica set). Mongoose creates the declared indexes; ensure the database account can create collections and indexes. Unique checkout/session indexes protect retries. Review duplicate legacy session IDs before adding a unique index.
 
 ## Admin access

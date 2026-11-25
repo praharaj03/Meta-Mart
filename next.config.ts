@@ -33,6 +33,11 @@ const csp = [
 ].join("; ");
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  env: {
+    // Clerk reads this public flag on both the server and the client.
+    NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED:
+      process.env.NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED ?? "1",
+  },
   images: {
     remotePatterns: [
       "images.pexels.com",

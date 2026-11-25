@@ -38,7 +38,7 @@ export async function processEmails(limit = 20) {
         },
         $inc: { attempts: 1 },
       },
-      { new: true, sort: { availableAt: 1 } },
+      { returnDocument: "after", sort: { availableAt: 1 } },
     );
     if (!job) break;
     const order = await Order.findOne({ orderId: job.orderId }).lean();
