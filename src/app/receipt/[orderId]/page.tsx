@@ -1,6 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { requireUser, ownerFilter } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import { Order } from "@/models/Order";
@@ -31,12 +30,6 @@ export default async function ReceiptPage({
     <>
       <Navbar />
       <main id="main-content" className="page-shell">
-        <Link
-          href="/orders"
-          className="inline-block mb-6 text-emerald-300 text-sm"
-        >
-          ← Your orders
-        </Link>
         <Receipt order={JSON.parse(JSON.stringify(order))} />
       </main>
       <Footer />
